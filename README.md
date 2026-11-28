@@ -1,6 +1,10 @@
 # Toggle staging gate
 
-Toggle checks what a Boolean flag change does to one staging journey. A signed Flagsmith webhook queues a suite. The runner reads the previous and candidate settings, discovers tagged flags through the Management API, and verifies what the app actually receives for each Playwright case.
+Feature flags can break a user flow when settings interact in ways a team did not test. Toggle runs a real browser journey after a Flagsmith change and holds promotion when it finds a regression or cannot verify the result.
+
+With ten Boolean flags, **6 pairwise cases** cover every two-flag setting. Exhaustive testing would take **1,024 cases**.
+
+Demo video — link pending.
 
 The gate supports 1–10 tagged Boolean flags. If it discovers 11, it reports **Inconclusive** with `Expected 1–10 tagged Boolean flags, found 11`, skips case planning and coverage, and holds promotion. The pairwise case count varies with the number of flags. Every supported suite also runs the previous and candidate baselines. Coverage is computed per run from the tagged catalog and the pairwise cases with verified flags.
 

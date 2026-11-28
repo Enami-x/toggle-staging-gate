@@ -1,0 +1,17 @@
+{
+  "name": "toggle-staging-gate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.18" },
+  "scripts": {
+    "start": "node --env-file=.env src/server.mjs",
+    "gate": "node --env-file=.env scripts/gate.mjs",
+    "seed": "node --env-file=.env scripts/seed.mjs",
+    "smoke": "node --env-file=.env scripts/smoke.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright": "1.60.0"
+  }
+}

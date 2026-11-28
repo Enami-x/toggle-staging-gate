@@ -32,6 +32,15 @@ npm run gate -- status
 
 Open the [run report](http://127.0.0.1:3100). Queued and running suites appear immediately with a link to their progress. A completed ten-flag suite has two baseline rows and six pairwise rows. If a run is still in progress when the second flip arrives, the earlier report holds promotion and the queue processes the newer change.
 
+### Reproduce the mobile regression
+
+The sample uses `compact_layout` and `sticky_footer` plus eight fixture flags. If an older sample still has `gate_fixture_9` tagged, remove only its suite tag before reseeding the dedicated local sample. Leave the old flag in place.
+
+1. Start the runner with `SAMPLE_DEPLOYMENT=buggy docker compose up -d --build toggle-runner`.
+2. In local Staging, enable `compact_layout` and leave `sticky_footer` off. Wait for active jobs to finish, then capture the baseline with `npm run gate -- baseline`.
+3. Enable `sticky_footer` and let the webhook run finish. At the mobile viewport, the sticky footer covers Submit when both flags are on. Open the regression report to inspect the confirmed pair, screenshot, and trace. Replay its failing case before switching builds.
+4. Start the fixed runner with `SAMPLE_DEPLOYMENT=fixed docker compose up -d --no-deps toggle-runner`. With the flag values still set, run `npm run gate -- run` to retest the same change. The default sample deployment is fixed.
+
 ### Manual trigger
 
 When the webhook is unavailable, capture the baseline, change exactly one tagged Boolean flag in the dashboard, then run:
@@ -50,7 +59,7 @@ npm run gate -- replay <run-id> <case-id>
 npm run gate -- status
 ```
 
-Use the case ID shown in the report. Replay uses a fresh identity and the saved assignments on the current app deployment. Failure evidence is linked from the case row. Open traces locally with `npx playwright show-trace trace.zip` after downloading the trace and installing the project's dependencies.
+Use the case ID shown in the report. Replay uses a fresh identity and the saved assignments on the current app deployment. It shows **Reproduced** when the same verified failure returns and **Not reproduced** otherwise. The case row shows the saved flags, whether the runner verified them, and any failure evidence. Unverified flags leave the replay without evidence for a conclusion about the original failure. Open traces locally with `npx playwright show-trace trace.zip` after downloading the trace and installing the project's dependencies.
 
 | Verdict | Promotion |
 | --- | --- |
@@ -84,8 +93,12 @@ npm test
 docker compose --env-file .env.example config --no-env-resolution --quiet
 ```
 
-The tests exercise signed deliveries, deduplication, Management API request shapes, pairwise coverage, browser case lifecycle, failure attribution, replay, and stale verdict handling with test doubles.
+The tests exercise signed deliveries, deduplication, Management API request shapes and discovery retries, pairwise coverage, browser case lifecycle, failure attribution, replay labels, and stale verdict handling with test doubles.
 
 After seeding the sample and registering its webhook, run `npm run smoke` for a live check. It flips `compact_layout` in the local Staging environment, waits for the webhook-triggered suite, restores the flag, and waits for the second suite. Both runs must verify all 180 settings and pass the promotion check. Use a dedicated local Staging environment and let active jobs finish before starting the check.
+
+Two earlier smoke attempts received both webhooks, but the second run in each failed during the Flagsmith snapshot read with `fetch failed`. The underlying cause was unavailable, and the failures did not recur after diagnostics were enabled. As a mitigation, the runner retries recognized transient transport errors on snapshot and discovery GETs at most twice, after 100 ms and 250 ms. It logs redacted cause details for each failed attempt. If the errors persist through the final attempt, the suite reports **Inconclusive** with the cause and holds promotion. The tests verify retry behavior. Whether retries resolve the original failure remains unproven.
+
+After the mitigation, the first two live smoke checks passed both suites. The third reached Playwright in both suites, but a Flagsmith POST returned HTTP 500 during the second suite and left one case unverified. The gate reported **Inconclusive** and held promotion. The retry policy applies only to discovery GETs.
 
 [Flagsmith Docker guide](https://docs.flagsmith.com/deployment-self-hosting/hosting-guides/docker) · [Flagsmith Management API](https://docs.flagsmith.com/integrating-with-flagsmith/flagsmith-api-overview/management-api) · [Playwright Trace Viewer](https://playwright.dev/docs/trace-viewer)

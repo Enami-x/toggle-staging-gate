@@ -1,4 +1,5 @@
 import { Flagsmith } from "../src/flagsmith.mjs";
+import { sampleFlagNames } from "../src/sample.mjs";
 
 const {
   FLAGSMITH_URL: url, FLAGSMITH_ENVIRONMENT_KEY: key, FLAGSMITH_MANAGEMENT_KEY: token,
@@ -18,8 +19,10 @@ const tag = tags.find(item => item.label === label) ?? await flagsmith.request(t
   method: "POST", body: { label, color: "#266343" },
 });
 const existing = await flagsmith.list(featuresPath);
-const names = ["compact_layout", ...Array.from({ length: 9 }, (_, i) => `gate_fixture_${i + 1}`)];
-for (const name of names) {
+if (existing.some(flag => flag.name === "gate_fixture_9" && !flag.is_archived && flag.tags?.includes(tag.id))) {
+  throw new Error(`Remove the ${label} tag from the old sample flag gate_fixture_9 before seeding sticky_footer`);
+}
+for (const name of sampleFlagNames) {
   const flag = existing.find(item => item.name === name);
   if (flag) {
     if (flag.is_archived || flag.type !== "STANDARD" || !flag.tags?.includes(tag.id)) {
@@ -31,7 +34,7 @@ for (const name of names) {
     method: "POST", body: { name, type: "STANDARD", default_enabled: false, tags: [tag.id] },
   });
 }
-console.log(`Sample flags available in ${environment.name}: ${names.join(", ")}`);
+console.log(`Sample flags available in ${environment.name}: ${sampleFlagNames.join(", ")}`);
 
 if (register) {
   const url = process.env.FLAGSMITH_WEBHOOK_URL || "http://toggle-runner.test:3100/webhooks/flagsmith";

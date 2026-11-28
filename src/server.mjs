@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { browserCases } from "./browser.mjs";
 import { digest, Flagsmith } from "./flagsmith.mjs";
-import { indexPage, reportPage } from "./report.mjs";
+import { indexPage, replayResult, reportPage } from "./report.mjs";
 import { Runner } from "./runner.mjs";
 import * as sample from "./sample.mjs";
 import { Store } from "./store.mjs";
@@ -50,7 +50,7 @@ function parseJson(raw) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CASE_ID = /^[a-z0-9-]{1,80}$/;
 
-export function createHandler({ runner, store, flagsmith, activeIdentities, gateToken, webhookSecret, sampleEnabled, sampleBuild }) {
+export function createHandler({ runner, store, flagsmith, activeIdentities, gateToken, webhookSecret, sampleEnabled, sampleBuild, sampleHtml = sample.samplePage() }) {
   function enqueue(res, task) {
     const { job, duplicate } = store.enqueue(task);
     if (!duplicate) {
@@ -114,6 +114,11 @@ export function createHandler({ runner, store, flagsmith, activeIdentities, gate
             }
           }
           if (!report) throw new HttpError(404, "Run report was not found");
+          if (report.replayOf && (action === undefined || action === "report.json")) {
+            const { runId, caseId: originalId } = report.replayOf;
+            const original = store.report(runId)?.cases.find(item => item.id === originalId);
+            report.replayResult = replayResult(report, original);
+          }
           if (action === undefined) return reply(res, 200, reportPage(report, await runner.promotion()), "text/html");
           if (action === "report.json" && caseId === undefined) return reply(res, 200, report);
           if (action === "artifacts" && CASE_ID.test(caseId) && ["failure.png", "trace.zip"].includes(file) && extra === undefined) {
@@ -133,7 +138,7 @@ export function createHandler({ runner, store, flagsmith, activeIdentities, gate
           }
         }
         if (sampleEnabled) {
-          if (url.pathname === "/sample") return reply(res, 200, sample.samplePage, "text/html");
+          if (url.pathname === "/sample") return reply(res, 200, sampleHtml, "text/html");
           if (url.pathname === "/sample/build") return reply(res, 200, { deployment: sampleBuild });
           if (url.pathname === "/sample/flags") {
             const identity = url.searchParams.get("identity");
@@ -177,9 +182,14 @@ async function main() {
   const activeIdentities = new Set();
   const runCase = browserCases({ flagsmith, fixture, appUrl, activeIdentities, store });
   const runner = new Runner({ flagsmith, store, getDeployment, runCase });
-  const sampleBuild = `sample-${digest([sample.samplePage, sample.prepare.toString(), sample.run.toString()]).slice(0, 12)}`;
+  const sampleVariant = env.SAMPLE_DEPLOYMENT || "fixed";
+  if (fixture === sample && !["buggy", "fixed"].includes(sampleVariant)) {
+    throw new Error("SAMPLE_DEPLOYMENT must be buggy or fixed");
+  }
+  const sampleHtml = sample.samplePage(fixture === sample ? sampleVariant : "fixed");
+  const sampleBuild = `sample-signup-${sampleVariant}-${digest([sampleHtml, sample.prepare.toString(), sample.run.toString()]).slice(0, 12)}`;
   const server = createServer(createHandler({
-    runner, store, flagsmith, activeIdentities, sampleBuild, sampleEnabled: fixture === sample,
+    runner, store, flagsmith, activeIdentities, sampleBuild, sampleHtml, sampleEnabled: fixture === sample,
     gateToken: env.GATE_TOKEN, webhookSecret: env.WEBHOOK_SECRET,
   }));
   server.on("error", error => {

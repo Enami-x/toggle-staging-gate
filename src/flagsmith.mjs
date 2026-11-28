@@ -1,4 +1,11 @@
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+const discoveryBackoffMs = [100, 250];
+const transientReadCodes = new Set([
+  "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EPIPE", "ETIMEDOUT",
+  "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "TimeoutError",
+]);
 
 export const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -44,14 +51,42 @@ export class Flagsmith {
     return response.status === 204 ? undefined : response.json();
   }
 
-  async list(path) {
+  async #discoveryGet(path) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.request(path);
+      } catch (error) {
+        if (!(error instanceof TypeError && ["fetch failed", "terminated"].includes(error.message)) &&
+          !transientReadCodes.has(error.code ?? error.name)) throw error;
+
+        const cause = error.cause ?? error;
+        const causes = cause instanceof AggregateError && cause.errors.length ? cause.errors : [cause];
+        const retry = attempt < discoveryBackoffMs.length &&
+          causes.every(item => transientReadCodes.has(item.code ?? item.name));
+        const details = causes.map(item => {
+          const code = item.code ?? item.name;
+          return [code, item.message].filter(Boolean).join(": ");
+        }).join(", ");
+        let safeDetails = details.replace(/https?:\/\/[^\s"'<>]+/gi, "[url]");
+        for (const secret of [this.key, this.token].filter(Boolean)) {
+          safeDetails = safeDetails.replaceAll(secret, "[redacted]").replaceAll(encodeURIComponent(secret), "[redacted]");
+        }
+        const diagnostic = `Flagsmith discovery GET failed (attempt ${attempt + 1}): ${safeDetails.slice(0, 300)}`;
+        console.warn(diagnostic);
+        if (!retry) throw new Error(diagnostic, { cause: error });
+        await delay(discoveryBackoffMs[attempt]);
+      }
+    }
+  }
+
+  async list(path, { discovery = false } = {}) {
     const rows = [];
     const seen = new Set();
     while (path) {
       const url = new URL(path, this.api);
       if (seen.has(url.href) || seen.size >= 100) throw new Error("Invalid Flagsmith pagination");
       seen.add(url.href);
-      const page = await this.request(url);
+      const page = await (discovery ? this.#discoveryGet(url) : this.request(url));
       if (Array.isArray(page)) return rows.concat(page);
       if (!Array.isArray(page?.results)) throw new Error("Invalid Flagsmith list response");
       rows.push(...page.results);
@@ -61,7 +96,7 @@ export class Flagsmith {
   }
 
   async environment() {
-    const environment = await this.request(this.environmentPath);
+    const environment = await this.#discoveryGet(this.environmentPath);
     if (!Number.isInteger(environment.id) || !Number.isInteger(environment.project)) {
       throw new Error("Could not identify the configured Flagsmith environment and project");
     }
@@ -71,11 +106,12 @@ export class Flagsmith {
   async snapshot() {
     const environment = await this.environment();
     const projectPath = `projects/${environment.project}/`;
+    const discovery = { discovery: true };
     const [project, tags, features, states] = await Promise.all([
-      this.request(projectPath),
-      this.list(`${projectPath}tags/`),
-      this.list(`${projectPath}features/?is_archived=false`),
-      this.list(`${this.environmentPath}featurestates/`),
+      this.#discoveryGet(projectPath),
+      this.list(`${projectPath}tags/`, discovery),
+      this.list(`${projectPath}features/?is_archived=false`, discovery),
+      this.list(`${this.environmentPath}featurestates/`, discovery),
     ]);
     if (project.use_edge_identities || environment.hide_disabled_flags) {
       throw new Error("Use a Flagsmith environment with standard identities and disabled flags visible");

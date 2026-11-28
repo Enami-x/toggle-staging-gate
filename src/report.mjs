@@ -42,6 +42,15 @@ export function indexPage(jobs, promotion) {
     <tbody>${rows}</tbody></table></div></section>`, active);
 }
 
+export function replayResult(report, originalCase) {
+  const replay = report.cases.find(item => item.kind === "replay");
+  if (!replay) return;
+  const verified = replay.verified === true;
+  const reproduced = originalCase?.verified === true && originalCase.status === "failed" &&
+    verified && replay.status === "failed" && replay.error === originalCase.error;
+  return { label: reproduced ? "Reproduced" : "Not reproduced", flags: replay.flags, verified };
+}
+
 export function reportPage(report, promotion, job) {
   const active = job && ["queued", "running"].includes(job.status);
   const rows = report.cases.map(item => {
@@ -49,8 +58,9 @@ export function reportPage(report, promotion, job) {
       .map(path => `<a href="/runs/${report.id}/artifacts/${path}">${path.endsWith(".zip") ? "Trace" : "Screenshot"}</a>`).join(" · ");
     const flags = Object.entries(item.flags).map(([name, enabled]) => `${escape(name)}=${enabled ? "on" : "off"}`).join(", ");
     const errors = [item.error, item.evidenceError, ...(item.cleanupErrors ?? [])].filter(Boolean).map(escape).join("<br>");
+    const verification = item.verified ? "<br>Flags verified" : item.kind === "replay" ? "<br>Flags unverified" : "";
     return `<tr id="${escape(item.id)}"><td><code>${escape(item.id)}</code></td><td>${escape(item.kind)}</td>
-      <td class="${escape(item.status)}">${escape(item.status)}${item.verified ? "<br>Flags verified" : ""}</td>
+      <td class="${escape(item.status)}">${escape(item.status)}${verification}</td>
       <td>${flags}</td><td>${artifacts}${errors ? `<p>${errors}</p>` : ""}</td></tr>`;
   }).join("");
   const result = promotion?.runId === report.id ? promotion : report;
@@ -65,7 +75,9 @@ export function reportPage(report, promotion, job) {
     ? `<p role="status"><strong>${escape(active ? job.status.toUpperCase() : "INCONCLUSIVE")}</strong>
       ${job.error ? ` · ${escape(job.error)}` : ""}</p>
       ${report.planned.length ? `<p>${report.planned.filter(id => report.cases.some(item => item.id === id)).length} / ${report.planned.length} planned cases complete.</p>` : ""}`
-    : `<p><strong class="${escape(result.verdict)}">${report.replayOf ? escape(report.cases[0]?.status?.toUpperCase() ?? "PENDING") : escape(result.verdict.toUpperCase())}</strong> · ${escape(result.reason)}</p>`;
+    : report.replayOf
+      ? `<p><strong>${escape(report.replayResult?.label ?? "Replay incomplete")}</strong> · ${escape(report.reason)}</p>`
+      : `<p><strong class="${escape(result.verdict)}">${escape(result.verdict.toUpperCase())}</strong> · ${escape(result.reason)}</p>`;
   return shell("Toggle run report", `
     <a href="/">Run history</a>
     <header><h1>${report.replayOf || job?.kind === "replay" ? "Replay" : "Staging check"}</h1>

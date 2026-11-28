@@ -173,6 +173,37 @@ test("manual trigger attributes a pairwise failure, records all four states, and
   assert.equal((await h.get("/promotion")).body.runId, body.id);
 });
 
+test("replays show reproduction and verification separately from the suite verdict", async t => {
+  let replayStatus = "failed";
+  const h = harness(t, {
+    flagNames: controls,
+    journey: item => item.kind === "replay" ? replayStatus : item.flags.alpha && item.flags.beta ? "failed" : "passed",
+  });
+  await h.post("/baseline");
+  h.flip("alpha", true);
+  const { body: original } = await h.post("/run");
+  const report = h.store.report(original.id);
+  const flags = { alpha: true, beta: true };
+  for (const [status, label, verified] of [
+    ["failed", "Reproduced", true],
+    ["passed", "Not reproduced", true],
+    ["inconclusive", "Not reproduced", false],
+  ]) {
+    replayStatus = status;
+    const { body: replay } = await h.post(`/runs/${original.id}/replay/${report.regression.caseId}`);
+    const { body: data } = await h.get(`/runs/${replay.id}/report.json`);
+    assert.deepEqual(data.replayResult, { label, flags, verified });
+    assert.equal(data.verdict, "inconclusive");
+    const { body: page } = await h.get(`/runs/${replay.id}`);
+    assert.ok(page.includes(`<strong>${label}</strong>`));
+    assert.ok(page.includes(verified ? "Flags verified" : "Flags unverified"));
+    assert.ok(page.includes("alpha=on, beta=on"));
+  }
+  const { body: promotion } = await h.get("/promotion");
+  assert.equal(promotion.runId, original.id);
+  assert.equal(promotion.verdict, "regression");
+});
+
 test("unverified coverage and pre-existing failures fail closed", async t => {
   for (const result of ["inconclusive", "failed"]) {
     const h = harness(t, { flagNames: controls, journey: item => item.id === "previous" ? result : "passed" });
@@ -294,6 +325,60 @@ test("Flagsmith preserves validation details without changing the default error 
     assert.equal(Object.keys(error).includes("validation"), false);
     return true;
   });
+});
+
+const socketFailure = message => new TypeError("fetch failed", {
+  cause: Object.assign(new Error(message), { code: "UND_ERR_SOCKET" }),
+});
+
+test("transient failures retry only idempotent discovery reads", async () => {
+  const requests = new Map();
+  const flagsmith = new Flagsmith({
+    url: "http://flagsmith.test", key: "environment-key", token: "management-token",
+    fetcher: async (url, { method }) => {
+      const endpoint = `${method} ${url.pathname}`;
+      const count = (requests.get(endpoint) ?? 0) + 1;
+      requests.set(endpoint, count);
+      if (url.pathname.endsWith("/environment-key/") && count === 2) return Response.json({ id: 1, project: 5 });
+      if (url.pathname.endsWith("/5/")) return Response.json({});
+      if (url.pathname.endsWith("/tags/") || url.pathname.endsWith("/features/")) return Response.json([]);
+      if (method === "GET" && url.pathname.endsWith("/featurestates/") && count === 3) return Response.json([]);
+      if (url.pathname.endsWith("/webhooks/")) return Response.json({}, { status: 401 });
+      throw socketFailure("other side closed");
+    },
+  });
+  const snapshot = await flagsmith.snapshot();
+  assert.deepEqual(snapshot.values, {});
+  assert.equal(requests.get("GET /api/v1/environments/environment-key/"), 2);
+  assert.equal(requests.get("GET /api/v1/environments/environment-key/featurestates/"), 3);
+  await assert.rejects(flagsmith.createIdentity("temporary-id"), /fetch failed/);
+  await assert.rejects(flagsmith.setOverride(1, 2, true), /fetch failed/);
+  await assert.rejects(flagsmith.servedFlags("temporary-id"), /fetch failed/);
+  await assert.rejects(flagsmith.list(flagsmith.environmentPath + "webhooks/"), /HTTP 401/);
+  assert.equal(requests.get("POST /api/v1/environments/environment-key/identities/"), 1);
+  assert.equal(requests.get("POST /api/v1/environments/environment-key/identities/1/featurestates/"), 1);
+  assert.equal(requests.get("GET /api/v1/identities/"), 1);
+  assert.equal(requests.get("GET /api/v1/environments/environment-key/webhooks/"), 1);
+});
+
+test("exhausted discovery retries hold promotion and report a redacted cause", async t => {
+  const h = harness(t);
+  let attempts = 0;
+  h.runner.flagsmith = new Flagsmith({
+    url: "http://flagsmith.test", key: "example-env-key", token: "example-admin-token",
+    fetcher: async () => {
+      attempts++;
+      throw socketFailure("other side closed at http://flagsmith.test/example-env-key/ with example-admin-token");
+    },
+  });
+  const { body: job } = await h.post("/run");
+  const { body: report } = await h.get(`/runs/${job.id}/report.json`);
+  assert.equal(attempts, 3);
+  assert.equal(report.verdict, "inconclusive");
+  assert.deepEqual(report.cases, []);
+  assert.match(report.reason, /attempt 3.*UND_ERR_SOCKET: other side closed/);
+  assert.doesNotMatch(report.reason, /example-env-key|example-admin-token/);
+  assert.equal((await h.get("/promotion")).status, 409);
 });
 
 test("browser cases isolate identities, verify flags, save evidence, and clean up", async t => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { Flagsmith } from "../src/flagsmith.mjs";
+import { sampleFlagNames } from "../src/sample.mjs";
 
 const env = process.env;
 const flagName = "compact_layout";
@@ -49,8 +50,7 @@ async function main() {
     "Use the sample Staging environment with direct flag updates enabled");
   const original = await flagsmith.snapshot();
   const flag = original.flags.find(item => item.name === flagName);
-  const seeded = [flagName, ...Array.from({ length: 9 }, (_, index) => `gate_fixture_${index + 1}`)];
-  assert.deepEqual(Object.keys(original.values).sort(), seeded.sort(), "Seed the ten sample flags before running the smoke check");
+  assert.deepEqual(Object.keys(original.values).sort(), [...sampleFlagNames].sort(), "Seed the ten sample flags before running the smoke check");
 
   const statesPath = `${flagsmith.environmentPath}featurestates/`;
   const states = await flagsmith.list(statesPath);

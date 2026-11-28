@@ -100,6 +100,35 @@ test("the generated matrix covers every Boolean pair for one to ten flags", () =
   assert.throws(() => pairwise([...names, "flag_11"]));
 });
 
+test("an eleven-flag catalog holds promotion with an explicit limit and no coverage", async t => {
+  const h = harness(t);
+  await h.post("/baseline");
+  const previous = h.store.state.observed;
+  const flags = [...previous.flags, { id: 11, name: "flag_11", enabled: false }];
+  h.runner.flagsmith.snapshot = async () => ({
+    ...previous, flags, values: { ...previous.values, flag_11: false },
+    catalog: digest(flags.map(flag => flag.name)), fingerprint: digest(flags),
+  });
+
+  const message = "Expected 1–10 tagged Boolean flags, found 11";
+  const { body: baseline } = await h.post("/baseline");
+  assert.equal((await h.get(`/jobs/${baseline.id}`)).body.error, message);
+  for (const { body: run } of [
+    await h.post("/run"),
+    await h.post("/webhooks/flagsmith", signedBody(false)),
+  ]) {
+    const report = h.store.report(run.id);
+    assert.equal(report.verdict, "inconclusive");
+    assert.equal(report.reason, message);
+    assert.equal(report.snapshot.flags.length, 11);
+    assert.deepEqual(report.planned, []);
+    assert.deepEqual(report.cases, []);
+    assert.equal(Object.hasOwn(report, "coverage"), false);
+  }
+  assert.deepEqual(h.store.state.observed, previous);
+  assert.equal((await h.get("/promotion")).status, 409);
+});
+
 test("two signed saves enter the same runner, with duplicates and identity events ignored", async t => {
   const h = harness(t);
   assert.equal((await h.post("/baseline")).status, 202);

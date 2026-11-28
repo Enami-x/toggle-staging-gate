@@ -1,6 +1,13 @@
 # Toggle staging gate
 
-Toggle checks what a Boolean flag change does to one staging journey. A signed Flagsmith webhook queues a suite. The runner reads the previous and candidate settings, discovers tagged flags through the Management API, and verifies what the app actually receives for each Playwright case. With ten tagged flags, six pairwise cases cover all 180 two-flag assignments. The suite also runs the previous and candidate baselines.
+Toggle checks what a Boolean flag change does to one staging journey. A signed Flagsmith webhook queues a suite. The runner reads the previous and candidate settings, discovers tagged flags through the Management API, and verifies what the app actually receives for each Playwright case.
+
+The gate supports 1–10 tagged Boolean flags. If it discovers 11, it reports **Inconclusive** with `Expected 1–10 tagged Boolean flags, found 11`, skips case planning and coverage, and holds promotion. The pairwise case count varies with the number of flags. Every supported suite also runs the previous and candidate baselines. Coverage is computed per run from the tagged catalog and the pairwise cases with verified flags.
+
+| Tagged Boolean flags | Pairwise cases | Possible pair settings |
+| --- | --- | --- |
+| 4 | 5 | 24 |
+| 10 | 6 | 180 |
 
 ## Start locally
 
@@ -65,7 +72,7 @@ Use the case ID shown in the report. Replay uses a fresh identity and the saved 
 | --- | --- |
 | Pass | Both baselines and all planned pairwise cases passed with the expected flags on the current deployment and snapshot. |
 | Regression | A verified assertion failure reproduced, and the same case passed after reverting only the changed flag. Promotion is held. |
-| Inconclusive | The prior baseline failed, evidence was missing or unstable, or the deployment or snapshot is stale. Promotion is held. |
+| Inconclusive | The prior baseline failed, evidence was missing or unstable, the deployment or snapshot is stale, or the catalog is outside the supported flag count. Promotion is held. |
 
 `GET /promotion` returns HTTP 200 for a current pass and 409 for a hold. Its JSON includes the run ID, deployment, and snapshot fingerprint. Callers can supply `?deployment=<id>&snapshot=<fingerprint>` to require the exact tested versions. The report keeps historical run results. A replay leaves the promotion decision with the latest full suite.
 
@@ -108,7 +115,9 @@ The tests exercise signed deliveries, deduplication, Management API request shap
 
 After seeding the sample and registering its webhook, run `npm run smoke` for a live check. It flips `compact_layout` in the local Staging environment, waits for the webhook-triggered suite, restores the flag, and waits for the second suite. Both runs must verify all 180 settings and pass the promotion check. Use a dedicated local Staging environment and let active jobs finish before starting the check.
 
-Two earlier smoke attempts received both webhooks, but the second run in each failed during the Flagsmith snapshot read with `fetch failed`. The underlying cause was unavailable, and the failures did not recur after diagnostics were enabled. As a mitigation, the runner retries recognized transient transport errors on snapshot and discovery GETs at most twice, after 100 ms and 250 ms. It logs redacted cause details for each failed attempt. If the errors persist through the final attempt, the suite reports **Inconclusive** with the cause and holds promotion. The tests verify retry behavior. Whether retries resolve the original failure remains unproven.
+In two earlier smoke attempts, both webhooks arrived and the second suite failed at the snapshot read with `fetch failed`. During the live flag-count checks, two discovery reads reported `UND_ERR_SOCKET: other side closed` and recovered on retry. A transient socket closure is a likely explanation for the earlier failures. Their exact cause remains unconfirmed.
+
+The runner retries recognized transient transport errors on snapshot and discovery GETs at most twice, after 100 ms and 250 ms. It logs redacted cause details for each failed attempt. If the errors persist through the final attempt, the suite reports **Inconclusive** with the cause and holds promotion.
 
 After the mitigation, the first two live smoke checks passed both suites. The third reached Playwright in both suites, but a Flagsmith POST returned HTTP 500 during the second suite and left one case unverified. The gate reported **Inconclusive** and held promotion. The retry policy applies only to discovery GETs.
 

@@ -5,6 +5,13 @@ import { verdict } from "./verdict.mjs";
 const sameFailure = (first, next) => next.status === "failed" && next.error === first.error;
 const initialVerdict = { verdict: "inconclusive", reason: "The check is running" };
 
+function requireSupportedFlagCount(snapshot) {
+  const count = snapshot.flags.length;
+  if (count < 1 || count > 10) {
+    throw new Error(`Expected 1–10 tagged Boolean flags, found ${count}`);
+  }
+}
+
 export class Runner {
   constructor({ store, flagsmith, getDeployment, runCase }) {
     this.store = store;
@@ -76,9 +83,7 @@ export class Runner {
   async process(job) {
     if (job.kind === "baseline") {
       const snapshot = await this.flagsmith.snapshot();
-      if (snapshot.flags.length < 1 || snapshot.flags.length > 10) {
-        throw new Error(`Expected 1–10 tagged Boolean flags, found ${snapshot.flags.length}`);
-      }
+      requireSupportedFlagCount(snapshot);
       if (snapshot.fingerprint !== this.store.state.observed?.fingerprint) this.store.state.transition = null;
       this.store.state.observed = snapshot;
       job.baseline = { flags: snapshot.values, fingerprint: snapshot.fingerprint };
@@ -94,16 +99,16 @@ export class Runner {
 
     try {
       report.snapshot = await this.flagsmith.snapshot();
+      if (job.event && (job.event.environmentId !== report.snapshot.environmentId ||
+        !report.snapshot.flags.some(flag => flag.id === job.event.featureId && flag.name === job.event.flag))) {
+        job.ignored = "The event did not match a tagged Boolean staging flag";
+        return;
+      }
+      requireSupportedFlagCount(report.snapshot);
       if (job.kind === "replay") {
         await this.replay(job, report);
       } else {
         const { observed, transition: last } = this.store.state;
-        if (job.event && (job.event.environmentId !== report.snapshot.environmentId ||
-          !report.snapshot.flags.some(flag => flag.id === job.event.featureId && flag.name === job.event.flag))) {
-          job.ignored = "The event did not match a tagged Boolean staging flag";
-          return;
-        }
-
         let transition;
         try {
           transition = transitionFor(job.event, observed, report.snapshot, last);

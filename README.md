@@ -82,6 +82,17 @@ Set `APP_URL` and `JOURNEY_MODULE` together. For a custom module outside the Doc
 | `cleanup({ page, context, appUrl, identifier })` | Optionally remove any synthetic app data created by the case. |
 | `contextOptions` | Optional Playwright browser context options. |
 
+### Run the settings example
+
+The [settings journey](examples/settings/journey.mjs) uses the Flagsmith values served to the browser. It fills a display name, saves the form, and checks the confirmation. The fixture keeps the name only in the browser session.
+
+```sh
+docker compose -f compose.yaml -f examples/settings/compose.yaml up -d --no-deps --build toggle-runner
+npm run gate -- run
+```
+
+The Compose override supplies `APP_URL` and `JOURNEY_MODULE` and starts the settings app alongside the gate. The manual run can use the last recorded Boolean transition if the snapshot still matches. Otherwise, capture a baseline and change one tagged Boolean in local Staging. Wait for its webhook report if delivery is configured. Run `docker compose up -d --no-deps toggle-runner` when you want to return to the signup fixture.
+
 For a host-run gate with an existing Flagsmith instance, set its URL and keys in `.env`, run `npm ci` and `npx playwright install chromium`, then run `npm start`. Configure the webhook URL reachable from the instance's task processor. The webhook receiver verifies an HMAC-SHA256 signature over the raw body. The runner uses the Management API for discovery and per-identity overrides. Only the seed command creates project flags and registers a webhook.
 
 Run one worker per data directory. Reports and artifacts are stored in `.toggle` for a host run, or the `results` Docker volume for Compose. Keep that directory and the report endpoint within the same trusted staging network since traces may include staging page content. Pairwise coverage targets interactions between two tagged Boolean settings. Dependencies on three or more settings and behavior outside the configured journey are outside that coverage.

@@ -1,0 +1,9 @@
+services:
+  toggle-runner:
+    environment:
+      APP_URL: http://127.0.0.1:3200/
+      JOURNEY_MODULE: /app/examples/settings/journey.mjs
+      SETTINGS_PORT: "3200"
+    volumes:
+      - ./examples/settings:/app/examples/settings:ro
+    command: ["/bin/sh", "-ec", "node examples/settings/app.mjs & exec node src/server.mjs"]

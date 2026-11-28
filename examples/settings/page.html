@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account settings</title>
+<style>
+  body { margin: 0; background: #f5f7fb; color: #1c2940; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 28rem; margin: 8vh auto; padding: 0 1.5rem; }
+  form { padding: 1.5rem; border: 1px solid #c9d1df; border-radius: .75rem; background: white; }
+  [data-compact=true] form { padding: .75rem; }
+  label, input, button { display: block; }
+  input, button { box-sizing: border-box; margin: .5rem 0 1rem; padding: .65rem; font: inherit; border-radius: .35rem; }
+  input { width: 100%; border: 1px solid #7a879d; }
+  button { border: 0; background: #254a7b; color: white; cursor: pointer; }
+</style>
+<body data-flags-status="loading">
+<main>
+  <h1>Account settings</h1>
+  <p id="loading" role="status">Loading settings</p>
+  <form hidden>
+    <label for="display-name">Display name</label>
+    <input id="display-name" required maxlength="40">
+    <button>Save settings</button>
+  </form>
+  <p id="confirmation" role="status" hidden></p>
+</main>
+<script type="module">
+  const form = document.querySelector('form');
+  const loading = document.querySelector('#loading');
+  const confirmation = document.querySelector('#confirmation');
+  try {
+    const identity = new URLSearchParams(location.search).get('identity') || '';
+    const response = await fetch('/flags?' + new URLSearchParams({ identity }));
+    if (!response.ok) throw new Error('Flag evaluation failed');
+    window.settingsFlags = await response.json();
+    document.body.dataset.compact = window.settingsFlags.compact_layout === true;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      confirmation.textContent = 'Saved settings for ' + document.querySelector('#display-name').value;
+      confirmation.hidden = false;
+    });
+    form.hidden = false;
+    loading.hidden = true;
+    document.body.dataset.flagsStatus = 'ready';
+  } catch {
+    loading.textContent = 'Settings are unavailable.';
+    document.body.dataset.flagsStatus = 'error';
+  }
+</script>
+</body>
+</html>

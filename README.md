@@ -6,6 +6,12 @@ With ten Boolean flags, **6 pairwise cases** cover every two-flag setting. Exhau
 
 Demo video — link pending.
 
+## Use it with your own app
+
+1. **Connect Flagsmith.** Copy `.env.example` to `.env`, set the Flagsmith URL and Staging keys, and generate separate values for `WEBHOOK_SECRET` and `GATE_TOKEN`. Tag 1–10 Boolean flags with `toggle-gate` or your configured `FLAG_TAG`.
+2. **Copy the journey template.** Start with [`examples/settings`](examples/settings), especially [`journey.mjs`](examples/settings/journey.mjs). Adapt it to pass the test identity to your app, read the flags your app received, and perform a user journey. Set `APP_URL` to your staging app and `JOURNEY_MODULE` to your module's path from the repo root. Adjust its relative `JourneyFailure` import if you move the file.
+3. **Run the gate.** Run `npm ci`, `npx playwright install chromium`, and `npm start`. In a second terminal, run `npm run gate -- baseline` and wait for the baseline job to finish. Change one tagged Boolean flag in Staging, then run `npm run gate -- run` and open the report URL it prints.
+
 The gate supports 1–10 tagged Boolean flags. If it discovers 11, it reports **Inconclusive** with `Expected 1–10 tagged Boolean flags, found 11`, skips case planning and coverage, and holds promotion. The pairwise case count varies with the number of flags. Every supported suite also runs the previous and candidate baselines. Coverage is computed per run from the tagged catalog and the pairwise cases with verified flags.
 
 | Tagged Boolean flags | Pairwise cases | Possible pair settings |
@@ -22,7 +28,7 @@ cp .env.example .env
 docker compose up -d flagsmith flagsmith-worker
 ```
 
-1. Open [Flagsmith](http://localhost:8000) and create an organization, project, and staging environment.
+1. Open [Flagsmith](http://localhost:8000). On a fresh install, select **Get Started** and complete onboarding to create the local admin account and organization. Then create a project and an environment named **Staging**.
 2. Set `FLAGSMITH_ENVIRONMENT_KEY` in `.env` from that environment's settings. Create an organization API key in **API Access** and set `FLAGSMITH_MANAGEMENT_KEY`. Generate two separate secrets with `openssl rand -hex 32` and set `WEBHOOK_SECRET` and `GATE_TOKEN`.
 3. Start the gate, seed the sample flags, and capture their initial values.
 
@@ -37,7 +43,7 @@ npm run gate -- job <baseline-job-id>
 5. Switch `compact_layout` on in staging and wait for a report. Switch it off and confirm a second delivery. The runner logs the environment ID, flag, old and new values when supplied, and event timestamp for each accepted delivery.
 
 ```sh
-docker compose logs -f toggle-runner flagsmith-worker
+docker compose logs --tail=50 toggle-runner flagsmith-worker
 npm run gate -- status
 ```
 
@@ -47,10 +53,12 @@ Open the [run report](http://127.0.0.1:3100). Queued and running suites appear i
 
 The sample uses `compact_layout` and `sticky_footer` plus eight fixture flags. If an older sample still has `gate_fixture_9` tagged, remove only its suite tag before reseeding the dedicated local sample. Leave the old flag in place.
 
-1. Start the runner with `SAMPLE_DEPLOYMENT=buggy docker compose up -d --build toggle-runner`.
-2. In local Staging, enable `compact_layout` and leave `sticky_footer` off. Wait for active jobs to finish, then capture the baseline with `npm run gate -- baseline`.
+1. On the fixed build, set `compact_layout` on and `sticky_footer` off in local Staging. Wait for active jobs to finish, then capture the baseline with `npm run gate -- baseline` and wait for that job to finish.
+2. Switch builds with `SAMPLE_DEPLOYMENT=buggy docker compose up -d --build toggle-runner`. Wait for the [build endpoint](http://127.0.0.1:3100/sample/build) to identify the buggy build.
 3. Enable `sticky_footer` and let the webhook run finish. At the mobile viewport, the sticky footer covers **Create account** when both flags are on. Open the regression report to inspect the confirmed pair, screenshot, and trace. Replay its failing case before switching builds.
 4. Start the fixed runner with `SAMPLE_DEPLOYMENT=fixed docker compose up -d --no-deps toggle-runner`. With the flag values still set, run `npm run gate -- run` to retest the same change. The default sample deployment is fixed.
+
+If you turn on `compact_layout` while the buggy build is running, that run can already report **Regression** with `sticky_footer` still off in Staging. A pairwise case can enable both flags for its test identity.
 
 ### Manual trigger
 

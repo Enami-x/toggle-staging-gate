@@ -49,7 +49,7 @@ The sample uses `compact_layout` and `sticky_footer` plus eight fixture flags. I
 
 1. Start the runner with `SAMPLE_DEPLOYMENT=buggy docker compose up -d --build toggle-runner`.
 2. In local Staging, enable `compact_layout` and leave `sticky_footer` off. Wait for active jobs to finish, then capture the baseline with `npm run gate -- baseline`.
-3. Enable `sticky_footer` and let the webhook run finish. At the mobile viewport, the sticky footer covers Submit when both flags are on. Open the regression report to inspect the confirmed pair, screenshot, and trace. Replay its failing case before switching builds.
+3. Enable `sticky_footer` and let the webhook run finish. At the mobile viewport, the sticky footer covers **Create account** when both flags are on. Open the regression report to inspect the confirmed pair, screenshot, and trace. Replay its failing case before switching builds.
 4. Start the fixed runner with `SAMPLE_DEPLOYMENT=fixed docker compose up -d --no-deps toggle-runner`. With the flag values still set, run `npm run gate -- run` to retest the same change. The default sample deployment is fixed.
 
 ### Manual trigger
